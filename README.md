@@ -16,7 +16,7 @@ no-camera configuration.
 | SoC | MediaTek MT6762V/CB (MT6765 platform), 8× Cortex-A53 |
 | RAM / storage | 3 GB / 32 GB eMMC (GPT, A/B) |
 | Display | 480×640 DSI (R61318), initialised by LK |
-| Input | 4×5 numeric keypad (MTK KPD), no touch |
+| Input | 4×5 numeric keypad (MTK KPD) + Telink TLSC6x touch (I2C0 `0x38`, `edt-ft5x06`) |
 | PMIC / charger | MT6357 / HL7005 |
 | Audio | AW87391 speaker amplifier |
 | Connectivity | MT6631 Wi-Fi/BT (not enabled) |
@@ -29,6 +29,7 @@ no-camera configuration.
 | Kernel entry / LK handoff | works (DTB must carry `__symbols__`, `/chosen` before `/soc`) |
 | On-screen console (fbcon) | works — 480×640 ARGB8888 on LK's DSI buffer |
 | Keypad | works — `mt6779-keypad`, direct GIC SPI 180 |
+| Touch | TLSC6x panel, `edt-ft5x06` built and enabled in the DT (I2C0 `0x38`, IRQ GPIO9); menu is currently keypad-driven |
 | Watchdog | disarmed (`TOPRGU` mode 0x7d → 0x7c) |
 | Userspace | Alpine aarch64 RAM root with a numeric on-screen menu |
 | eMMC | detected; `mmcblk0` and the GPT partitions are visible |
