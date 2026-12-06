@@ -1,0 +1,38 @@
+# Reference: https://postmarketos.org/deviceinfo
+# DOOV R77 (no camera) — MT6762V/CB / MT6765, mainline Linux.
+# DRAFT: verify every pmbootstrap boot-image field against the current
+# pmaports schema before building a real rootfs.
+
+deviceinfo_format_version="0"
+deviceinfo_name="DOOV R77 (no camera)"
+deviceinfo_manufacturer="DOOV"
+deviceinfo_codename="doov-r77"
+deviceinfo_year="2024"
+deviceinfo_arch="aarch64"
+
+# Hardware
+deviceinfo_drm="true"
+deviceinfo_external_storage="true"
+deviceinfo_getty="ttyGS0;115200"
+deviceinfo_modules_initfs=""
+deviceinfo_screen_width="480"
+deviceinfo_screen_height="640"
+
+# Bootloader: stock MediaTek LK, fastboot, A/B, Android boot image v2.
+deviceinfo_flash_method="fastboot"
+deviceinfo_partition_type="gpt"
+deviceinfo_partition_boot="boot"
+deviceinfo_partition_root="userdata"
+deviceinfo_generate_bootimg="true"
+deviceinfo_bootimg_header_version="2"
+deviceinfo_bootimg_pagesize="2048"
+deviceinfo_bootimg_base="0x40000000"
+deviceinfo_bootimg_kernel_offset="0x00008000"
+deviceinfo_bootimg_ramdisk_offset="0x11b00000"
+deviceinfo_bootimg_tags_offset="0x07880000"
+deviceinfo_bootimg_dtb_offset="0x07880000"
+deviceinfo_bootimg_cmdline="console=tty0 earlycon=uart8250,mmio32,0x11002000 console=ttyS0,921600n8 clk_ignore_unused regulator_ignore_unused"
+deviceinfo_dtb="mediatek/mt6762-doov-r77"
+
+# No camera, ever.
+deviceinfo_kernel_cmdline_append=""

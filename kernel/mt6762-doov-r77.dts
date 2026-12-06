@@ -1,0 +1,672 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+/*
+ * DOOV R77 (no-camera), MT6762V/CB / MT6765 platform.
+ *
+ * Board wiring is from the stock DTBO (dtbo_a.bin, decompiled in
+ * docs/reference/doov-r77-dtbo.dts) and the live device.  This tree is a
+ * mainline board DTS: it deliberately contains NO camera nodes, no MTK
+ * imgsensor/ISP/CCU, and no vendor overlay fragments.
+ *
+ * Status: bring-up draft.  eMMC/SD are disabled until the storage gate;
+ * display uses the LK-initialised panel (handoff) first.
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h>
+/*
+ * Keep /chosen before /soc in the flattened blob.  LK caches the /chosen
+ * offset, then adds "val" to /soc/.../pmic_auxadc/imix_r.  If /chosen comes
+ * after /soc, that insertion shifts it and LK's cached offset becomes stale,
+ * so the atag,imix_r setprop fails and LK asserts.  The stock vendor DTB has
+ * /chosen before /soc; match that order.
+ */
+/ {
+	chosen: chosen {
+		stdout-path = "serial0:921600n8";
+		bootargs = "console=tty0 console=doovmem ignore_loglevel panic=5 rcupdate.rcu_cpu_stall_timeout=15 maxcpus=1 clk_ignore_unused regulator_ignore_unused pd_ignore_unused";
+	};
+};
+
+#include "mt6765.dtsi"
+#include "mt6357.dtsi"
+
+/ {
+	model = "DOOV R77 (no camera)";
+	compatible = "doov,r77", "mediatek,mt6762", "mediatek,mt6765";
+	chassis-type = "handset";
+
+	aliases {
+		serial0 = &uart0;
+		mmc0 = &mmc0;
+		mmc1 = &mmc1;
+		i2c0 = &i2c0;
+		i2c6 = &i2c6;
+	};
+
+	/*
+	 * 3 GiB at 0x40000000.  Use the stock node name (/memory, no unit
+	 * address); LK's atag code looks up "/memory" by path.
+	 */
+	memory {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0xc0000000>;
+	};
+
+	/*
+	 * Stock firmware carve-outs.  Remote processors are not enabled by this
+	 * board file, but the loader/firmware may still use these regions, so
+	 * reserve them with no-map.  Addresses are allocated by the kernel from
+	 * the given ranges, as in the stock DT.
+	 */
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		reserve-memory-sspm_share {
+			compatible = "mediatek,reserve-memory-sspm_share";
+			no-map;
+			size = <0 0x510000>;
+			alignment = <0 0x10000>;
+			alloc-ranges = <0 0x40000000 0 0x60000000>;
+		};
+
+		reserve-memory-scp_share {
+			compatible = "mediatek,reserve-memory-scp_share";
+			no-map;
+			size = <0 0x300000>;
+			alignment = <0 0x1000000>;
+			alloc-ranges = <0 0x40000000 0 0x50000000>;
+		};
+
+		consys_mem: consys-reserve-memory {
+			compatible = "mediatek,consys-reserve-memory";
+			no-map;
+			size = <0 0x400000>;
+			alignment = <0 0x1000000>;
+			alloc-ranges = <0 0x40000000 0 0x80000000>;
+		};
+
+		wifi_mem: wifi-reserve-memory {
+			compatible = "shared-dma-pool";
+			no-map;
+			size = <0 0x300000>;
+			alignment = <0 0x1000000>;
+			alloc-ranges = <0 0x40000000 0 0x80000000>;
+		};
+
+
+		/*
+		 * Bring-up debug log.  The kernel writes its early console here and
+		 * it survives the watchdog reset; read it back through BROM.
+		 */
+		doov_bootlog: bootlog@47a00000 {
+			reg = <0 0x47a00000 0 0x40000>;
+			no-map;
+		};
+
+
+		ssmr_cma_mem: ssmr-reserved-cma_memory {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0 0x10000000>;
+			alignment = <0 0x1000000>;
+			alloc-range = <0 0xc0000000 0 0x10000000>;
+		};
+	};
+
+	/*
+	 * Console over LK's live DSI scanout.  LK already injects
+	 * /reserved-memory/mblock-14-framebuffer at 0x7efe0000 (0x420000), so
+	 * do NOT add another reserved-memory node here: it conflicts with LK's
+	 * block and stops the kernel from booting.  Panel is 640x960
+	 * (l283_r61318_dsi_vdo_qhd640960), stride 2560.
+	 */
+	framebuffer {
+		compatible = "doov,r77-framebuffer";
+		reg = <0 0x7efe0000 0 0x12c000>;
+		width = <480>;
+		height = <640>;
+		stride = <1920>;
+	};
+
+	/*
+	 * LK fixup: the R77 bootloader asserts in app/mt_boot/mt_boot.c if the
+	 * kernel DTB has no "mediatek,scp" node, even though mainline has no
+	 * MT6765 SCP support (the mainline mtk_scp driver only matches
+	 * mt8183/mt8186/mt8188/mt819x, so it ignores this node).
+	 * Properties are copied from the stock vendor DTB.
+	 */
+	scp@10500000 {
+		compatible = "mediatek,scp";
+		status = "okay";
+		reg = <0 0x10500000 0 0x40000>,
+		      <0 0x105c0000 0 0x3000>,
+		      <0 0x105c4000 0 0x1000>,
+		      <0 0x105d4000 0 0x6000>;
+		interrupts = <GIC_SPI 0xc0 IRQ_TYPE_LEVEL_HIGH>;
+		core_1 = "enable";
+		scp_sramSize = <0x40000>;
+		scp_mpuRegionId = <0x1b>;
+		scp_feature_tbl = <0x00 0x2f 0x01 0x164 0x02 0x3e 0x03 0x2f
+				   0x04 0x1a 0x05 0x00 0x06 0xc8 0x07 0x00
+				   0x08 0x64 0x09 0x0a>;
+		scp_mem_key = "mediatek,reserve-memory-scp_share";
+		scp_mem_tbl = <0x01 0x100000 0x04 0x200000>;
+	};
+
+	/*
+	 * Panel bias rails.  Stock toggles GPIO172 (ENP) and GPIO173 (ENN)
+	 * through LCM pinctrl states.  Keep them on from boot for LK handoff.
+	 */
+	lcd_bias_enp: regulator-lcd-bias-enp {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd-bias-enp";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&pio 172 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+	};
+
+	lcd_bias_enn: regulator-lcd-bias-enn {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd-bias-enn";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		gpio = <&pio 173 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-always-on;
+	};
+
+	/*
+	 * eMMC rails: the MT6357 LDOs are already enabled by LK (it read the
+	 * eMMC to boot).  Model them as always-on fixed regulators so the MMC
+	 * core gets a valid OCR while the PMIC regulator driver is not up.
+	 */
+	reg_vemc: regulator-vemc {
+		compatible = "regulator-fixed";
+		regulator-name = "vemc";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+
+	reg_vio18: regulator-vio18 {
+		compatible = "regulator-fixed";
+		regulator-name = "vio18";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+		regulator-always-on;
+	};
+
+	/*
+	 * Backlight: stock uses the MTK display PWM block, not a PMIC/MT6370
+	 * backlight.  pwm1 has #pwm-cells = <2> on MT6765 (channel, period).
+	 */
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm1 0 1000000>;
+		brightness-levels = <0 4 8 16 32 64 96 128 160 192 224 255>;
+		default-brightness-level = <8>;
+		power-supply = <&mt6357_vldo28_reg>;
+		status = "okay";
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&vol_down_pins>;
+
+		key-volume-down {
+			label = "volume_down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&pio 7 GPIO_ACTIVE_LOW>;
+			debounce-interval = <10>;
+			wakeup-source;
+		};
+	};
+
+	vibrator {
+		compatible = "regulator-haptic";
+		haptic-supply = <&mt6357_vibr_reg>;
+		min-microvolt = <2000000>;
+		max-microvolt = <3000000>;
+	};
+};
+
+/* CPU rails; no OPP tables yet, keep LK's frequencies. */
+&cpu0 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+&cpu1 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+&cpu2 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+&cpu3 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+&cpu4 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+&cpu5 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+&cpu6 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+&cpu7 { proc-supply = <&mt6357_vproc_reg>; sram-supply = <&mt6357_vsram_proc_reg>; };
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pins>;
+	status = "okay";
+};
+
+&pwrap {
+	status = "okay";
+};
+
+&mt6357_pmic {
+	interrupt-controller;
+	interrupt-parent = <&pio>;
+	interrupts = <144 IRQ_TYPE_LEVEL_HIGH>;
+	#interrupt-cells = <2>;
+
+	keys {
+		mediatek,long-press-mode = <1>;
+		power-off-time-sec = <0>;
+
+		/*
+		 * Live Android reports KEY_POWER + KEY_VOLUMEUP from
+		 * mtk-pmic-keys; the MT6357 "home" slot is used for volume-up
+		 * on this board.  Verify with evtest before fixing the label.
+		 */
+		/delete-node/ key-home;
+		key-home {
+			linux,keycodes = <KEY_VOLUMEUP>;
+			wakeup-source;
+		};
+	};
+
+	rtc {
+		status = "okay";
+	};
+};
+
+/* eMMC: enable only at the storage gate (mtk-sd MT6765 is partial). */
+&mmc0 {
+	/*
+	 * Bring-up: LK already powered VEMC/VIO18 and read the eMMC, and the
+	 * MT6357 regulator driver is not up yet.  Do not reference the PMIC
+	 * supplies (they would defer the probe); run at the bootloader's
+	 * voltage/speed.
+	 */
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc0_pins_default>;
+	bus-width = <8>;
+	max-frequency = <52000000>;
+	cap-mmc-highspeed;
+	non-removable;
+	no-sd;
+	no-sdio;
+	vmmc-supply = <&reg_vemc>;
+	vqmmc-supply = <&reg_vio18>;
+	status = "okay";
+};
+
+&mmc1 {
+	pinctrl-names = "default", "state_uhs";
+	pinctrl-0 = <&mmc1_pins_default>;
+	pinctrl-1 = <&mmc1_pins_sdr104>;
+	bus-width = <4>;
+	max-frequency = <200000000>;
+	cap-sd-highspeed;
+	sd-uhs-sdr12;
+	sd-uhs-sdr25;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
+	no-mmc;
+	no-sdio;
+	vmmc-supply = <&mt6357_vmch_reg>;
+	vqmmc-supply = <&mt6357_vmc_reg>;
+	status = "disabled";
+};
+
+/* USB: device mode only for the first console/rootfs bring-up. */
+&usb2 {
+	dr_mode = "peripheral";
+	/delete-property/ usb-role-switch;
+	status = "okay";
+};
+
+&u2phy {
+	status = "okay";
+};
+
+/* Keypad: 5 logical rows x 9 columns, physical 4x5. */
+&keypad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keypad_pins>;
+	keypad,num-rows = <5>;
+	keypad,num-columns = <9>;
+	linux,keymap = <
+		MATRIX_KEY(0, 0, KEY_SEND)
+		MATRIX_KEY(0, 1, KEY_MENU)
+		MATRIX_KEY(0, 3, KEY_ENTER)
+		MATRIX_KEY(0, 4, KEY_BACK)
+		MATRIX_KEY(0, 5, KEY_RIGHT)
+		MATRIX_KEY(1, 0, KEY_NUMERIC_POUND)
+		MATRIX_KEY(1, 1, KEY_9)
+		MATRIX_KEY(1, 3, KEY_6)
+		MATRIX_KEY(1, 4, KEY_3)
+		MATRIX_KEY(1, 5, KEY_LEFT)
+		MATRIX_KEY(3, 0, KEY_0)
+		MATRIX_KEY(3, 1, KEY_8)
+		MATRIX_KEY(3, 3, KEY_5)
+		MATRIX_KEY(3, 4, KEY_2)
+		MATRIX_KEY(3, 5, KEY_1)
+		MATRIX_KEY(4, 0, KEY_SWITCHVIDEOMODE)
+		MATRIX_KEY(4, 1, KEY_7)
+		MATRIX_KEY(4, 3, KEY_4)
+		MATRIX_KEY(4, 4, KEY_DOWN)
+		MATRIX_KEY(4, 5, KEY_UP)
+	>;
+	debounce-delay-ms = <32>;
+	wakeup-source;
+	status = "okay";
+};
+
+/* Touch: Telink TLSC6x, FT6x36-compatible. */
+&i2c0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	touch: touchscreen@38 {
+		compatible = "edt,edt-ft5306";
+		reg = <0x38>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_pins>;
+		interrupt-parent = <&pio>;
+		interrupts = <9 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 174 GPIO_ACTIVE_LOW>;
+		touchscreen-size-x = <480>;
+		touchscreen-size-y = <640>;
+		status = "okay";
+	};
+};
+
+/* HL7005 charger; no mainline driver in this tree yet, node is inert. */
+&i2c6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	charger@6a {
+		compatible = "halo,hl7005";
+		reg = <0x6a>;
+		status = "disabled";
+	};
+};
+
+/* Display: LK-initialised R61318 panel, 480x640, 2 lanes. */
+&dsi_phy {
+	status = "okay";
+};
+
+&dsi {
+	status = "okay";
+
+	port {
+		dsi_out: endpoint {
+			remote-endpoint = <&panel_in>;
+		};
+	};
+
+	panel@0 {
+		compatible = "doov,r77-panel";
+		reg = <0>;
+		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
+		backlight = <&backlight>;
+		doov,lk-handoff;
+		status = "okay";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi_out>;
+			};
+		};
+	};
+};
+
+&pwm1 {
+	status = "okay";
+};
+
+/* No mainline PowerVR DRM yet. */
+&gpu {
+	status = "disabled";
+};
+
+&pio {
+	i2c0_pins: i2c0-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO82__FUNC_SDA0>,
+				 <PINMUX_GPIO83__FUNC_SCL0>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	i2c6_pins: i2c6-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO161__FUNC_SCL6>,
+				 <PINMUX_GPIO162__FUNC_SDA6>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	touch_pins: touch-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO9__FUNC_GPIO9>;
+			input-enable;
+			bias-pull-up;
+		};
+		pins-reset {
+			pinmux = <PINMUX_GPIO174__FUNC_GPIO174>;
+		};
+	};
+
+	keypad_pins: keypad-pins {
+		pins-rows {
+			pinmux = <PINMUX_GPIO92__FUNC_KPROW0>,
+				 <PINMUX_GPIO91__FUNC_KPROW1>,
+				 <PINMUX_GPIO25__FUNC_KPROW3>,
+				 <PINMUX_GPIO26__FUNC_KPROW4>;
+			output-low;
+			bias-disable;
+		};
+		pins-cols {
+			pinmux = <PINMUX_GPIO93__FUNC_KPCOL0>,
+				 <PINMUX_GPIO94__FUNC_KPCOL1>,
+				 <PINMUX_GPIO107__FUNC_KPCOL3>,
+				 <PINMUX_GPIO108__FUNC_KPCOL4>,
+				 <PINMUX_GPIO109__FUNC_KPCOL5>;
+			input-enable;
+			input-schmitt-enable;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_10>;
+		};
+	};
+
+	vol_down_pins: vol-down-pins {
+		pins {
+			pinmux = <PINMUX_GPIO7__FUNC_GPIO7>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	uart0_pins: uart0-pins {
+		pins {
+			pinmux = <PINMUX_GPIO95__FUNC_URXD0>,
+				 <PINMUX_GPIO96__FUNC_UTXD0>;
+		};
+	};
+
+	/* eMMC/SD pin groups follow the MT6765 reference (stock gpio_init). */
+	mmc0_pins_default: mmc0-pins-default {
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO123__FUNC_MSDC0_DAT0>,
+				 <PINMUX_GPIO128__FUNC_MSDC0_DAT1>,
+				 <PINMUX_GPIO125__FUNC_MSDC0_DAT2>,
+				 <PINMUX_GPIO132__FUNC_AUX1_MSDC0_DAT3>,
+				 <PINMUX_GPIO126__FUNC_MSDC0_DAT4>,
+				 <PINMUX_GPIO129__FUNC_MSDC0_DAT5>,
+				 <PINMUX_GPIO127__FUNC_MSDC0_DAT6>,
+				 <PINMUX_GPIO130__FUNC_AUX1_MSDC0_DAT7>,
+				 <PINMUX_GPIO122__FUNC_AUX1_MSDC0_CMD>;
+			input-enable;
+			drive-strength = <3>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+		pins-clk {
+			pinmux = <PINMUX_GPIO124__FUNC_AUX1_MSDC0_CLK>;
+			drive-strength = <3>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+		pins-rst {
+			pinmux = <PINMUX_GPIO133__FUNC_AUX1_MSDC0_RSTB>;
+			drive-strength = <3>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	mmc0_pins_hs200: mmc0-pins-hs200 {
+		pins-dat {
+			pinmux = <PINMUX_GPIO123__FUNC_MSDC0_DAT0>,
+				 <PINMUX_GPIO128__FUNC_MSDC0_DAT1>,
+				 <PINMUX_GPIO125__FUNC_MSDC0_DAT2>,
+				 <PINMUX_GPIO132__FUNC_AUX1_MSDC0_DAT3>,
+				 <PINMUX_GPIO126__FUNC_MSDC0_DAT4>,
+				 <PINMUX_GPIO129__FUNC_MSDC0_DAT5>,
+				 <PINMUX_GPIO127__FUNC_MSDC0_DAT6>,
+				 <PINMUX_GPIO130__FUNC_AUX1_MSDC0_DAT7>;
+			input-enable;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+		pins-clk {
+			pinmux = <PINMUX_GPIO124__FUNC_AUX1_MSDC0_CLK>;
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+	};
+
+	mmc1_pins_default: mmc1-pins-default {
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO32__FUNC_MSDC1_DAT0>,
+				 <PINMUX_GPIO34__FUNC_MSDC1_DAT1>,
+				 <PINMUX_GPIO33__FUNC_MSDC1_DAT2>,
+				 <PINMUX_GPIO31__FUNC_MSDC1_DAT3>,
+				 <PINMUX_GPIO30__FUNC_MSDC1_CMD>;
+			input-enable;
+			drive-strength = <3>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+		pins-clk {
+			pinmux = <PINMUX_GPIO29__FUNC_MSDC1_CLK>;
+			drive-strength = <3>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+	};
+
+	mmc1_pins_sdr104: mmc1-pins-sdr104 {
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO32__FUNC_MSDC1_DAT0>,
+				 <PINMUX_GPIO34__FUNC_MSDC1_DAT1>,
+				 <PINMUX_GPIO33__FUNC_MSDC1_DAT2>,
+				 <PINMUX_GPIO31__FUNC_MSDC1_DAT3>,
+				 <PINMUX_GPIO30__FUNC_MSDC1_CMD>;
+			input-enable;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+		pins-clk {
+			pinmux = <PINMUX_GPIO29__FUNC_MSDC1_CLK>;
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+	};
+};
+
+/*
+ * LK compatibility stubs: the stock R77 bootloader applies its board DTBO
+ * (dtbo_a) to the kernel DTB and aborts if any target label is missing.
+ * These nodes only satisfy the overlay; mainline has no drivers for them.
+ */
+/ {
+	lcm_pinctrl: lcm-pinctrl { status = "disabled"; };
+	odm: odm { status = "disabled"; };
+	accdet: accdet { status = "disabled"; };
+	audgpio: audgpio { status = "disabled"; };
+	camera_af_hw_node: camera-af-hw-node { status = "disabled"; };
+	charger: charger { status = "disabled"; };
+	consys: consys { status = "disabled"; };
+	dsi_te: dsi-te { status = "disabled"; };
+	extcon_usb: extcon-usb { status = "disabled"; };
+	flashlights_main: flashlights-main { status = "disabled"; };
+	gpio: gpio { status = "disabled"; };
+	gpio3: gpio3 { status = "disabled"; };
+	gpio_usage_mapping: gpio-usage-mapping { status = "disabled"; };
+	gse_1: gse-1 { status = "disabled"; };
+	i2c7: i2c7 { #address-cells = <1>; #size-cells = <0>; status = "disabled"; };
+	i2c8: i2c8 { #address-cells = <1>; #size-cells = <0>; status = "disabled"; };
+	i2c9: i2c9 { #address-cells = <1>; #size-cells = <0>; status = "disabled"; };
+	kd_camera_hw1: kd-camera-hw1 { status = "disabled"; };
+	main_pmic: main-pmic { status = "disabled"; };
+	md1_sim1_hot_plug_eint: md1-sim1-hot-plug-eint { status = "disabled"; };
+	md1_sim2_hot_plug_eint: md1-sim2-hot-plug-eint { status = "disabled"; };
+	md_auxadc: md-auxadc { status = "disabled"; };
+	msdc1_ins: msdc1-ins { status = "disabled"; };
+	mt_pmic_vcama_ldo_reg: mt-pmic-vcama { status = "disabled"; };
+	mt_pmic_vcamd_ldo_reg: mt-pmic-vcamd { status = "disabled"; };
+	mt_pmic_vcamio_ldo_reg: mt-pmic-vcamio { status = "disabled"; };
+	mt_pmic_vldo28_ldo_reg: mt-pmic-vldo28 { status = "disabled"; };
+	mt_pmic_vsim1_ldo_reg: mt-pmic-vsim1 { status = "disabled"; };
+	mt_pmic_vsim2_ldo_reg: mt-pmic-vsim2 { status = "disabled"; };
+	mtk_charger_type: mtk-charger-type { status = "disabled"; };
+	otg_iddig: otg-iddig { status = "disabled"; };
+	pdc: pdc { status = "disabled"; };
+	pe2: pe2 { status = "disabled"; };
+	pe4: pe4 { status = "disabled"; };
+	pmic_clock_buffer_ctrl: pmic-clock-buffer-ctrl { status = "disabled"; };
+	pmic_codec: pmic-codec { status = "disabled"; };
+	rt9465_slave_chr: rt9465-slave-chr { status = "disabled"; };
+};
+
+/*
+ * LK compatibility nodes (vendor bindings, inert under mainline):
+ *  - LK's bootargs fixup reads the PMIC "imix_r" ADC channel;
+ *  - it also wants /memory-ssmr-features and the SPM "mediatek,sleep" node.
+ * They are copied from the stock vendor DTB.
+ */
+&pmic_adc {
+	compatible = "mediatek,mt6357-auxadc", "mediatek,pmic-auxadc";
+
+	imix_r {
+		channel = <0x10>;
+	};
+};
+
+/ {
+	memory-ssmr-features {
+		compatible = "mediatek,memory-ssmr-features";
+		2d_fr-size = <0 0x8000000>;
+		prot-region-based-size = <0 0x8000000>;
+	};
+
+	ssmr {
+		compatible = "mediatek,trusted_mem";
+		memory-region = <&ssmr_cma_mem>;
+	};
+};
+
+&scpsys {
+	compatible = "mediatek,mt6765-scpsys", "mediatek,sleep", "syscon", "simple-mfd";
+};

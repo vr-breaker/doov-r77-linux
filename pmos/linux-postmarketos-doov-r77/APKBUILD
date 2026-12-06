@@ -1,0 +1,32 @@
+# DRAFT kernel package for the DOOV R77 (no camera), MT6762/MT6765.
+# The source is the pinned haretic MT6765 tree (see ../../../sources.lock).
+# For a real pmaports package, replace the local source= entries with the
+# GitHub tarball at the pinned commit and build in the pmbootstrap chroot.
+maintainer="DOOV R77 port <todo@example.invalid>"
+_flavor="postmarketos-doov-r77"
+pkgname=linux-$_flavor
+pkgver=7.3.6
+pkgrel=0
+pkgdesc="Mainline Linux for DOOV R77 (MT6762/MT6765, no camera)"
+arch="aarch64"
+url="https://github.com/haretic/android-kernel-mt6765-rabbitr1"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+source="
+	vmlinuz
+	mt6762-doov-r77.dtb
+	kernel.release
+	modules.tar.gz
+"
+
+package() {
+	install -Dm644 "$srcdir"/vmlinuz \
+		"$pkgdir"/boot/vmlinuz
+	install -Dm644 "$srcdir"/mt6762-doov-r77.dtb \
+		"$pkgdir"/boot/dtbs/mediatek/mt6762-doov-r77.dtb
+	install -Dm644 "$srcdir"/kernel.release \
+		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
+
+	mkdir -p "$pkgdir"/usr/lib/modules
+	tar -C "$pkgdir"/usr/lib/modules -xzf "$srcdir"/modules.tar.gz
+}

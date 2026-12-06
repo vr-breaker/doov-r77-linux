@@ -1,0 +1,22 @@
+--- a/include/dt-bindings/clock/mt6765-clk.h
++++ b/include/dt-bindings/clock/mt6765-clk.h
+@@ -225,7 +225,8 @@
+ #define CLK_IFR_CCIF2_MD		61
+ #define CLK_IFR_CCIF3_AP		62
+ #define CLK_IFR_CCIF3_MD		63
+-#define CLK_IFR_NR_CLK			64
++#define CLK_IFR_PMIC_AP			64
++#define CLK_IFR_NR_CLK			65
+ 
+ /* AUDIO */
+ #define CLK_AUDIO_AFE			0
+--- a/drivers/clk/mediatek/clk-mt6765.c
++++ b/drivers/clk/mediatek/clk-mt6765.c
+@@ -624,6 +624,7 @@
+ 	GATE_IFR5(CLK_IFR_CCIF2_MD, "ifr_ccif2_md", "axi_ck", 19),
+ 	GATE_IFR5(CLK_IFR_CCIF3_AP, "ifr_ccif3_ap", "axi_ck", 20),
+ 	GATE_IFR5(CLK_IFR_CCIF3_MD, "ifr_ccif3_md", "axi_ck", 21),
++	GATE_IFR2(CLK_IFR_PMIC_AP, "ifr_pmic_ap", "axi_ck", 1),
+ };
+ 
+ /* additional CCF control for mipi26M race condition(disp/camera) */

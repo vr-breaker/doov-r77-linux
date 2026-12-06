@@ -1,0 +1,38 @@
+--- a/init/main.c
++++ b/init/main.c
+@@ -1053,6 +1053,8 @@
+ 		pr_notice("%s%s\n", KERNEL_CMDLINE_PREFIX, cmdline);
+ }
+ 
++extern int __init doov_memcon_init(void);
++
+ asmlinkage __visible __init __no_sanitize_address __noreturn __no_stack_protector
+ void start_kernel(void)
+ {
+@@ -1117,6 +1119,8 @@
+ 	sort_main_extable();
+ 	trap_init();
+ 	mm_core_init();
++	/* DOOV R77: start the persistent in-RAM boot log. */
++	doov_memcon_init();
+ 	maple_tree_init();
+ 	poking_init();
+ 	ftrace_init();
+--- a/arch/arm64/kernel/head.S
++++ b/arch/arm64/kernel/head.S
+@@ -86,6 +86,15 @@
+ 	bl	record_mmu_state
+ 	bl	preserve_boot_args
+ 
++	/* DOOV-BOOT-MARK: prove the kernel was entered (MMU off). */
++	movz	x9, #0x47a0, lsl #16
++	mov	w10, #0x1234
++	movk	w10, #0xd00f, lsl #16
++	str	w10, [x9]
++	/* Second copy above the LK carve-outs, in case 0x47a00000 is reused. */
++	movz	x9, #0x47e0, lsl #16
++	str	w10, [x9]
++
+ 	adrp	x1, early_init_stack
+ 	mov	sp, x1
+ 	mov	x29, xzr

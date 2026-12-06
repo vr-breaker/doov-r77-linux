@@ -1,0 +1,37 @@
+# Pinned sources for the DOOV R77 (no-camera) mainline port.
+
+[kernel]
+base = "Linux 7.4-rc5"
+path = "../linux-7.4-rc5"
+why = """
+User-provided clean mainline tree.  It already contains MT6765 clock,
+pinctrl, MTK DRM/DSI, mt6779-keypad, MUSB and MTK SD drivers.  The board DTS,
+MT6765 dtsi/header pieces and small clock/PMIC fixes are applied on top.
+"""
+
+[mt6765_support]
+repo = "https://github.com/haretic/android-kernel-mt6765-rabbitr1.git"
+ref = "1df8e096533cedc878d24d4ed4f4d5d077004b8d"
+files = """
+arch/arm64/boot/dts/mediatek/mt6765.dtsi
+include/dt-bindings/gce/mediatek,mt6765-gce.h
+include/dt-bindings/memory/mt6765-larb-port.h
+include/dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h
+include/dt-bindings/power/mediatek,mt6765-power.h
+include/dt-bindings/reset/mediatek,mt6765-resets.h
+"""
+why = """
+Mainline 7.4 still has no mt6765.dtsi.  These files provide the MT6765 SoC
+description used by the board DTS.  The mainline clock driver is used; only a
+CLK_IFR_PMIC_AP gate is added to it.
+"""
+
+[reference_mt6739]
+repo = "https://github.com/itsvic-dev/linux-mt6739.git"
+ref = "linux-7.2"
+why = "AGM M7 bring-up reference: TLSC6x touch, HL7005, LK handoff, T9."
+
+[stock_backup]
+path = "backup/r77afterclean"
+shipped = false
+note = "Local only: boot_a/b, dtbo_a/b, vbmeta_a/b, lk_a/b, super, preloader.  Never commit."

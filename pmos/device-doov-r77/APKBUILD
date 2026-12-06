@@ -1,0 +1,40 @@
+# Reference: <https://postmarketos.org/devicepkg>
+# DRAFT device package for the DOOV R77 (no camera), MT6762/MT6765 mainline.
+# The kernel package (linux-postmarketos-doov-r77) is not built yet; this
+# package only carries deviceinfo + no-camera userspace policy.
+
+maintainer="DOOV R77 port <todo@example.invalid>"
+pkgname=device-doov-r77
+pkgdesc="DOOV R77 (no camera), MT6762/MT6765 mainline"
+pkgver=0.1
+pkgrel=0
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck !fhs !strip !tracedeps"
+depends="
+	font-dejavu
+	mesa-dri-gallium
+	networkmanager
+	networkmanager-cli
+	openssh
+	postmarketos-base
+	sway
+	swaybg
+	swayidle
+	tzdata
+	wvkbd
+"
+makedepends="devicepkg-dev"
+source="deviceinfo"
+
+build() {
+	devicepkg_build "$startdir" "$pkgname"
+}
+
+package() {
+	devicepkg_package "$startdir" "$pkgname"
+
+	# No camera packages, no camera services, no imgsensor firmware.
+	# (devicepkg does not install any; this comment is the policy.)
+}

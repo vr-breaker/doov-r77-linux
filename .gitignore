@@ -1,0 +1,16 @@
+# Build outputs and local/private data used during bring-up
+out/
+backup/
+dumps/
+hwparam.json
+.state
+*.o
+*.dtb
+*.img
+*.bin
+*.cpio.gz
+*.cpio
+__pycache__/
+*.pyc
+*.local
+.env
